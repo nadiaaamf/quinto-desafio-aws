@@ -1,0 +1,84 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Infraestrutura para automação de tarefas com AWS S3 e Lambda.
+  Cria um bucket S3 e uma função Lambda acionada automaticamente em uploads.
+
+Resources:
+  # Bucket S3
+  MyS3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "lambda-automation-bucket-${AWS::AccountId}"
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: "s3:ObjectCreated:*"
+            Function: !GetAtt MyLambdaFunction.Arn
+      Tags:
+        - Key: Name
+          Value: MyS3Bucket
+
+  # Permissão para o S3 invocar a Lambda
+  S3InvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: "lambda:InvokeFunction"
+      FunctionName: !Ref MyLambdaFunction
+      Principal: "s3.amazonaws.com"
+      SourceArn: !GetAtt MyS3Bucket.Arn
+
+  # Função Lambda
+  MyLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: "S3AutomationFunction"
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          import json
+
+          def lambda_handler(event, context):
+              print("Evento recebido:", json.dumps(event))
+              for record in event['Records']:
+                  bucket = record['s3']['bucket']['name']
+                  key = record['s3']['object']['key']
+                  print(f"Novo arquivo carregado: {key} no bucket {bucket}")
+              return {"statusCode": 200, "body": json.dumps("Processamento concluído!")}
+
+  # Função IAM Role
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: LambdaS3AutomationRole
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: LambdaS3Access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource: "*"
+
+Outputs:
+  BucketName:
+    Description: Nome do bucket criado
+    Value: !Ref MyS3Bucket
+  LambdaName:
+    Description: Nome da função Lambda
+    Value: !Ref MyLambdaFunction
